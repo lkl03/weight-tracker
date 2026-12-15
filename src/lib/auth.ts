@@ -3,7 +3,19 @@ export const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
 // Routes that bring their own auth (Telegram secret header / bearer secret) or
 // that must be reachable while logged out.
-const PUBLIC_PATHS = ["/login", "/api/auth", "/api/telegram", "/api/cron", "/api/recent-weights"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/auth",
+  "/api/telegram",
+  "/api/cron",
+  "/api/recent-weights",
+  // Claude connector: /api/mcp checks its own bearer token and the OAuth
+  // screen asks for APP_PASSWORD before issuing one.
+  "/api/mcp",
+  "/api/oauth",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-authorization-server",
+];
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

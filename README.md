@@ -42,6 +42,8 @@ The data is a single daily number, so a document store is plenty. **Firestore** 
 | `TELEGRAM_WEBHOOK_SECRET` | Random string to validate webhook calls |
 | `CRON_SECRET` | Random string to protect the cron endpoint |
 | `APP_PASSWORD` | Password to log in to the dashboard, history and entries API |
+| `WEIGHT_READ_SECRET` | Bearer secret for `/api/recent-weights` (read by gym-tracker) |
+| `MCP_AUTH_SECRET` | Random string (32+ chars) that signs the Claude connector's tokens |
 | `NEXT_PUBLIC_APP_URL` | Public URL of the deployed app (used in bot help) |
 
 Copy `.env.local.example` to `.env.local` and fill in all values.
@@ -160,7 +162,7 @@ npm i -g vercel
 vercel --prod
 ```
 
-Set all 9 environment variables in **Vercel → Project → Settings → Environment Variables**.
+Set all the environment variables in **Vercel → Project → Settings → Environment Variables**.
 
 After deploying, set the Telegram webhook URL to `https://your-app.vercel.app/api/telegram`.
 
@@ -170,7 +172,47 @@ After deploying, set the Telegram webhook URL to `https://your-app.vercel.app/ap
 
 The whole app is behind a single password (`APP_PASSWORD`). `src/proxy.ts` checks an httpOnly session cookie (30 days, HMAC keyed by the password) on every page and API route; logged-out visitors are sent to `/login`, and API calls get `401`. Changing `APP_PASSWORD` logs out all sessions.
 
-`/api/telegram` and `/api/cron` are exempt from the cookie check because they authenticate with their own secrets (`TELEGRAM_WEBHOOK_SECRET`, `CRON_SECRET`).
+`/api/telegram` and `/api/cron` are exempt from the cookie check because they authenticate with their own secrets (`TELEGRAM_WEBHOOK_SECRET`, `CRON_SECRET`). So are `/api/mcp` and its OAuth routes (see below).
+
+---
+
+## Claude connector (MCP)
+
+Claude (claude.ai, the app or a Claude Duet channel) can read and log weigh-ins directly through a remote MCP server (Streamable HTTP) that runs inside this app.
+
+**Server URL:** `https://weight-tracker-pi-pied.vercel.app/api/mcp`
+
+### Add it in claude.ai
+
+1. In Vercel (Production) set `MCP_AUTH_SECRET` to a random value of 32+ characters and redeploy.
+2. claude.ai → **Settings → Connectors → Add custom connector**. Paste the URL; leave Client ID and secret empty.
+3. **Connect**, enter `APP_PASSWORD` and press **Permitir**.
+4. Turn the connector on in the chat or channel.
+
+Access tokens last 1 h and refresh tokens 90 days. **To revoke all access, rotate `MCP_AUTH_SECRET`** and redeploy. Connect against production: preview deployments sit behind Vercel's login. Optional: `MCP_TOKEN` (32+ chars) enables a fixed bearer for clients without OAuth.
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `get_weight_summary` | Last real weigh-in, 7-day average vs the previous 7, 30-day average, plus the dashboard's stats |
+| `get_weight_history` | Entries in a range (with ids), or weekly / monthly averages |
+| `log_weight` | Logs a weigh-in. Replaces that day's auto-filled entry; refuses a second real one unless `allow_second` |
+| `edit_weight` | Fixes the weight, time or note of an entry |
+| `delete_weight` | Deletes an entry |
+
+`auto-filled` entries are copies of the last weight, not weigh-ins: trends and averages leave them out (the dashboard's stats include them). Code: `src/lib/mcp/`, `src/app/api/mcp`, `src/app/api/oauth/*`, `src/app/.well-known/*`.
+
+### Test it
+
+```bash
+# terminal 1
+npm run build && MCP_AUTH_SECRET=<32+ chars> APP_PASSWORD=<test> npx next start -p 3473
+# terminal 2
+APP_PASSWORD=<same> npx tsx scripts/mcp-e2e.ts http://localhost:3473
+```
+
+The script writes to the real database, only on 2000-01-01 and 2000-01-02, and deletes what it wrote.
 
 ---
 
